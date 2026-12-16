@@ -54,7 +54,15 @@
     .chip.dead.active{background:var(--dead);color:#fff;border-color:#000;} 
     .chip.yes.active{background:var(--yes);color:#fff;border-color:#b71c1c;}
     .chip.no.active{background:var(--no);color:#fff;border-color:#33691e;}
-    @media (max-width:768px){ .g-3{grid-template-columns:1fr} }
+.insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:12px}
+.insight-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px}
+.insight-title{font-weight:700;margin-bottom:10px}
+.stats-line{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:13px}
+.stats-swatch{width:12px;height:12px;border-radius:3px;flex:none}
+.pie{width:84px;height:84px;border-radius:50%;margin:8px auto 12px;border:1px solid #e2e8f0}
+.heatmap-wrap{overflow:auto;margin-top:10px}.heatmap{border-collapse:separate;border-spacing:3px;width:auto}
+.heatmap th{position:static;border-radius:5px;padding:6px}.heat-cell{min-width:38px;height:32px;border-radius:6px;font-weight:700}
+@media (max-width:768px){ .g-3{grid-template-columns:1fr} }
   </style>
 </head>
 <body>
@@ -116,6 +124,12 @@
           <tbody id="tbody"></tbody>
         </table>
       </div>
+    </div>
+
+    <div class="card" id="insightsSection">
+      <div style="font-weight:700;margin-bottom:4px">3. Resumo estatístico</div>
+      <div id="heatmapWrap"></div>
+      <div id="serviceSummaries" class="insight-grid"></div>
     </div>
 
     <div class="card">
@@ -257,7 +271,7 @@
       
       let start = parseInt(state.kmStart); let end = parseInt(state.kmEnd);
       if(isNaN(start) || isNaN(end)) {
-        th.innerHTML = ''; tb.innerHTML = '<tr><td style="color:var(--muted); padding:20px;">Preencha os KMs e as disciplinas e clique em Gerar Tabela.</td></tr>'; return;
+        th.innerHTML = ''; tb.innerHTML = '<tr><td style="color:var(--muted); padding:20px;">Preencha os KMs e as disciplinas e clique em Gerar Tabela.</td></tr>'; renderInsights(); return;
       }
       if(start > end) { let temp = start; start = end; end = temp; }
 
@@ -291,18 +305,49 @@
            });
            
            let obsVal = state.data[`${km}_${sec}_obs`] || '';
-           html += `<td><textarea placeholder="..." onchange="setCellData('${km}','${sec}','obs',this.value)" style="padding:6px 8px; font-size:13px; width:100%; min-width:180px; height:46px; resize:vertical; background:transparent; border:1px solid #cbd5e1; border-radius:8px; font-family:inherit;">${obsVal}</textarea></td>`;
+           html += `<td><textarea placeholder="..." oninput="setCellData('${km}','${sec}','obs',this.value)" style="padding:6px 8px; font-size:13px; width:100%; min-width:180px; height:46px; resize:vertical; background:transparent; border:1px solid #cbd5e1; border-radius:8px; font-family:inherit;">${obsVal}</textarea></td>`;
            html += `</tr>`;
         });
       }
       tb.innerHTML = html;
+      renderInsights();
+    }
+
+    function renderInsights() {
+      const summaries = document.getElementById('serviceSummaries');
+      const heat = document.getElementById('heatmapWrap');
+      const active = COLS.filter(c => c.act(state) && c.id !== 'metragem');
+      const colors = {ok:'#8BC34A',mid:'#FFEB3B',warn:'#f97316',bad:'#F44336',worse:'#9C27B0',yes:'#F44336',no:'#8BC34A'};
+      summaries.innerHTML = active.map(disc => {
+        const counts = disc.opts(state).map(o => ({...o,count:0})); let total = 0;
+        Object.entries(state.data || {}).forEach(([key,value]) => {
+          if (!key.endsWith('_' + disc.id) || value === '' || value == null) return;
+          const option = counts.find(o => String(o.v) === String(value)); if (option) { option.count++; total++; }
+        });
+        let cumulative = 0;
+        const stops = counts.map(o => { const from=cumulative; cumulative += total ? o.count/total*100 : 0; return (colors[o.c] || '#cbd5e1')+' '+from+'% '+cumulative+'%'; });
+        const pie = total ? 'conic-gradient('+stops.join(',')+')' : '#e2e8f0';
+        return '<div class="insight-card"><div class="insight-title">'+disc.label+' — '+total+' avaliação(ões)</div><div class="pie" role="img" aria-label="Gráfico de '+disc.label+'" style="background:'+pie+'"></div>'+counts.map(o => '<div class="stats-line"><span class="stats-swatch" style="background:'+(colors[o.c] || '#cbd5e1')+'"></span><span>'+o.l+': <b>'+o.count+'</b> ('+(total ? (o.count/total*100).toFixed(1).replace('.',',') : '0,0')+'%)</span></div>').join('')+'</div>';
+      }).join('') || '<div class="insight-card">Ative serviços para ver os resumos estatísticos.</div>';
+      const vegetation = COLS.find(c => c.id === 'rocada' && c.act(state));
+      if (!vegetation) { heat.innerHTML='<div class="insight-card" style="margin-top:12px">Heatmap indisponível: selecione uma modalidade de Vegetação.</div>'; return; }
+      const a=parseInt(state.kmStart), b=parseInt(state.kmEnd); if (!Number.isFinite(a)||!Number.isFinite(b)) { heat.innerHTML=''; return; }
+      const opts=vegetation.opts(state), colorBy=Object.fromEntries(opts.map(o=>[String(o.v),colors[o.c]]));
+      let rows='<tr><th>KM</th>'+state.selectedSecoes.map(sec=>'<th>'+sec+'</th>').join('')+'</tr>';
+      for(let km=Math.min(a,b);km<=Math.max(a,b);km++){ rows+='<tr><th>'+km+'</th>'+state.selectedSecoes.map(sec=>{
+        const value=state.data[km+'_'+sec+'_rocada']; const bg=colorBy[String(value)]||'#e2e8f0';
+        const label=opts.find(o=>String(o.v)===String(value))?.l||'—'; const fg=bg==='#FFEB3B'?'#111827':(value?'#fff':'#64748b');
+        return '<td class="heat-cell" title="'+sec+', KM '+km+': '+label+'" style="background:'+bg+';color:'+fg+'">'+label+'</td>';
+      }).join('')+'</tr>'; }
+      heat.innerHTML='<div class="insight-card" style="margin-top:12px"><div class="insight-title">Heatmap de Vegetação</div><div class="heatmap-wrap"><table class="heatmap">'+rows+'</table></div></div>';
     }
 
     window.setCellData = function(km, sec, id, val) {
       const key = `${km}_${sec}_${id}`;
       if(id !== 'obs' && state.data[key] == val) delete state.data[key];
       else state.data[key] = val;
-      saveState(); renderTable();
+      saveState();
+      if(id !== 'obs') renderTable();
     }
 
     function getFormattedDate() {
@@ -440,6 +485,14 @@
                     currentRow++;
                 });
 
+                if (disc.id !== 'obs' && disc.id !== 'metragem') {
+                    const opts=disc.opts(state), counts=opts.map(o=>({...o,count:0})); let total=0;
+                    kms.forEach(km=>state.selectedSecoes.forEach(sec=>{ const val=state.data[`${km}_${sec}_${disc.id}`]; const item=counts.find(o=>String(o.v)===String(val)); if(val!==''&&val!=null&&item){item.count++;total++;} }));
+                    ws.getRow(currentRow++).getCell(1).value='RESUMO ESTATÍSTICO';
+                    const h=ws.getRow(currentRow++); ['Avaliação','Quantidade','Percentual'].forEach((v,i)=>{const c=h.getCell(i+1);c.value=v;c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF334155'}};});
+                    counts.forEach(item=>{const r=ws.getRow(currentRow++);r.getCell(1).value=item.l;r.getCell(2).value=item.count;r.getCell(3).value=total?item.count/total:0;r.getCell(3).numFmt='0.0%';});
+                    const t=ws.getRow(currentRow++);t.getCell(1).value='Total avaliado';t.getCell(2).value=total;
+                }
                 // Pula uma linha em branco para separar do próximo bloco
                 currentRow++;
             });
@@ -453,7 +506,17 @@
         }
 
         buildSheet(wsVisual, true);
-        buildSheet(wsBruto, false);
+        // Coleta bruta em formato tabular, uma linha por KM e seção.
+        const rawHeaders=['KM','Seção',...activeCols.map(c=>c.label),'Observações'];
+        wsBruto.addRow(rawHeaders);
+        wsBruto.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF334155'}};cell.alignment={horizontal:'center'};});
+        kms.forEach(km=>state.selectedSecoes.forEach(sec=>{
+          const values=[km,sec,...activeCols.map(disc=>{const val=state.data[`${km}_${sec}_${disc.id}`]||'';if(disc.isInput)return val;const option=disc.opts(state).find(o=>String(o.v)===String(val));return option?option.l:val;}),state.data[`${km}_${sec}_obs`]||''];
+          wsBruto.addRow(values);
+        }));
+        wsBruto.columns=[{width:12},{width:18},...activeCols.map(()=>({width:18})),{width:36}];
+        wsBruto.views=[{state:'frozen',ySplit:1}];
+        wsBruto.autoFilter={from:{row:1,column:1},to:{row:Math.max(1,wsBruto.rowCount),column:rawHeaders.length}};
 
         const buffer = await workbook.xlsx.writeBuffer();
         saveAs(new Blob([buffer]), `${state.metadata.name}.xlsx`);
