@@ -333,12 +333,18 @@
       if (!vegetation) { heat.innerHTML='<div class="insight-card" style="margin-top:12px">Heatmap indisponível: selecione uma modalidade de Vegetação.</div>'; return; }
       const a=parseInt(state.kmStart), b=parseInt(state.kmEnd); if (!Number.isFinite(a)||!Number.isFinite(b)) { heat.innerHTML=''; return; }
       const opts=vegetation.opts(state), colorBy=Object.fromEntries(opts.map(o=>[String(o.v),colors[o.c]]));
-      let rows='<tr><th>KM</th>'+state.selectedSecoes.map(sec=>'<th>'+sec+'</th>').join('')+'</tr>';
-      for(let km=Math.min(a,b);km<=Math.max(a,b);km++){ rows+='<tr><th>'+km+'</th>'+state.selectedSecoes.map(sec=>{
-        const value=state.data[km+'_'+sec+'_rocada']; const bg=colorBy[String(value)]||'#e2e8f0';
-        const label=opts.find(o=>String(o.v)===String(value))?.l||'—'; const fg=bg==='#FFEB3B'?'#111827':(value?'#fff':'#64748b');
-        return '<td class="heat-cell" title="'+sec+', KM '+km+': '+label+'" style="background:'+bg+';color:'+fg+'">'+label+'</td>';
-      }).join('')+'</tr>'; }
+      const low=Math.min(a,b), high=Math.max(a,b);
+      let rows='<tr><th>Seção \\ KM</th>';
+      for(let km=low;km<=high;km++) rows+='<th>'+km+'</th>';
+      rows+='</tr>';
+      state.selectedSecoes.forEach(sec=>{ rows+='<tr><th>'+sec+'</th>';
+        for(let km=low;km<=high;km++){
+          const value=state.data[km+'_'+sec+'_rocada']; const bg=colorBy[String(value)]||'#e2e8f0';
+          const label=opts.find(o=>String(o.v)===String(value))?.l||'—'; const fg=bg==='#FFEB3B'?'#111827':(value?'#fff':'#64748b');
+          rows+='<td class="heat-cell" title="'+sec+', KM '+km+': '+label+'" style="background:'+bg+';color:'+fg+'">'+label+'</td>';
+        }
+        rows+='</tr>';
+      });
       heat.innerHTML='<div class="insight-card" style="margin-top:12px"><div class="insight-title">Heatmap de Vegetação</div><div class="heatmap-wrap"><table class="heatmap">'+rows+'</table></div></div>';
     }
 
@@ -394,6 +400,10 @@
     };
 
     async function exportExcelJS() {
+        if (typeof ExcelJS === 'undefined' || typeof saveAs === 'undefined') {
+            alert('Não foi possível carregar as bibliotecas do Excel. Confira a conexão com a internet e tente novamente.');
+            return;
+        }
         const workbook = new ExcelJS.Workbook();
         const wsVisual = workbook.addWorksheet('Retigráfico');
         const wsBruto = workbook.addWorksheet('Coleta Bruta');
