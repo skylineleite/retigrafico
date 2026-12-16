@@ -516,18 +516,51 @@
         }
 
         buildSheet(wsVisual, true);
-        // Coleta bruta em formato tabular, uma linha por KM e seção.
-        const rawHeaders=['KM','Seção',...activeCols.map(c=>c.label),'Observações'];
-        wsBruto.addRow(rawHeaders);
-        wsBruto.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF334155'}};cell.alignment={horizontal:'center'};});
-        kms.forEach(km=>state.selectedSecoes.forEach(sec=>{
-          const values=[km,sec,...activeCols.map(disc=>{const val=state.data[`${km}_${sec}_${disc.id}`]||'';if(disc.isInput)return val;const option=disc.opts(state).find(o=>String(o.v)===String(val));return option?option.l:val;}),state.data[`${km}_${sec}_obs`]||''];
-          wsBruto.addRow(values);
-        }));
-        wsBruto.columns=[{width:12},{width:18},...activeCols.map(()=>({width:18})),{width:36}];
-        wsBruto.views=[{state:'frozen',ySplit:1}];
-        wsBruto.autoFilter={from:{row:1,column:1},to:{row:Math.max(1,wsBruto.rowCount),column:rawHeaders.length}};
-
+        // Coleta Bruta no padrão fornecido: blocos de serviço lado a lado, com KM nas linhas e pistas nas colunas.
+        const rawBlocks = [...activeCols, { id: 'obs', label: 'Observações', isInput: true }];
+        const borderThin = { top:{style:'thin'}, left:{style:'thin'}, bottom:{style:'thin'}, right:{style:'thin'} };
+        const fillSolid = color => ({type:'pattern',pattern:'solid',fgColor:{argb:color}});
+        const firstCol = 2; // margem vazia na coluna A, como no modelo
+        const blockWidth = state.selectedSecoes.length + 1;
+        const blockGap = 1;
+        const dataStart = 3;
+        rawBlocks.forEach((disc, blockIndex) => {
+          const colStart = firstCol + blockIndex * (blockWidth + blockGap);
+          const colEnd = colStart + blockWidth - 1;
+          wsBruto.mergeCells(1, colStart, 1, colEnd);
+          const title = wsBruto.getCell(1, colStart); title.value = disc.label.toUpperCase(); title.font={bold:true,size:14}; title.alignment={horizontal:'center',vertical:'middle'};
+          const header = wsBruto.getRow(2);
+          const firstHeader = wsBruto.getCell(2,colStart); firstHeader.value='SEÇÃO \\ KM'; firstHeader.font={bold:true,color:{argb:'FFFFFFFF'}}; firstHeader.fill=fillSolid('FF334155'); firstHeader.alignment={horizontal:'center',vertical:'middle'}; firstHeader.border=borderThin;
+          state.selectedSecoes.forEach((sec,idx)=>{const cell=wsBruto.getCell(2,colStart+idx+1);cell.value=sec;cell.font={bold:true};cell.alignment={horizontal:'center',vertical:'middle'};cell.border=borderThin;});
+          kms.forEach((km,kmIndex)=>{
+            const rowIndex=dataStart+kmIndex;
+            const kmCell=wsBruto.getCell(rowIndex,colStart);kmCell.value=km;kmCell.font={bold:true,color:{argb:'FFFFFFFF'}};kmCell.fill=fillSolid('FF334155');kmCell.alignment={horizontal:'center',vertical:'middle'};kmCell.border=borderThin;
+            state.selectedSecoes.forEach((sec,secIndex)=>{
+              const cell=wsBruto.getCell(rowIndex,colStart+secIndex+1);
+              const value=state.data[`${km}_${sec}_${disc.id}`] || '';
+              let option=null, shown=value;
+              if(disc.id!=='obs' && !disc.isInput){option=disc.opts(state).find(o=>String(o.v)===String(value));shown=option?option.l:value;}
+              cell.value=shown;cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};cell.border=borderThin;
+              if(option && colorMap[option.c]){const color=colorMap[option.c];cell.fill=fillSolid(color);cell.font={bold:true,color:{argb:color==='FFFFEB3B'?'FF000000':'FFFFFFFF'}};}
+            });
+          });
+          if(disc.id!=='obs' && !disc.isInput){
+            const summaryStart=dataStart+kms.length+1;
+            wsBruto.mergeCells(summaryStart,colStart,summaryStart,colEnd);
+            const titleCell=wsBruto.getCell(summaryStart,colStart);titleCell.value='RESUMO ESTATÍSTICO';titleCell.font={bold:true};titleCell.alignment={horizontal:'center',vertical:'middle'};
+            const summaryHeader=wsBruto.getRow(summaryStart+1);['Avaliação','QTD','%'].forEach((label,idx)=>{const cell=wsBruto.getCell(summaryStart+1,colStart+idx);cell.value=label;cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill=fillSolid('FF334155');cell.alignment={horizontal:'center',vertical:'middle'};cell.border=borderThin;});
+            const options=disc.opts(state), counts=options.map(o=>({...o,count:0}));let total=0;
+            kms.forEach(km=>state.selectedSecoes.forEach(sec=>{const value=state.data[`${km}_${sec}_${disc.id}`];const item=counts.find(o=>String(o.v)===String(value));if(value!==''&&value!=null&&item){item.count++;total++;}}));
+            counts.forEach((item,idx)=>{const row=summaryStart+2+idx;const labelCell=wsBruto.getCell(row,colStart);labelCell.value=item.l;labelCell.border=borderThin;const qty=wsBruto.getCell(row,colStart+1);qty.value=item.count;qty.alignment={horizontal:'center'};qty.border=borderThin;const pct=wsBruto.getCell(row,colStart+2);pct.value=total?item.count/total:0;pct.numFmt='0%';pct.alignment={horizontal:'center'};pct.border=borderThin;});
+            const totalRow=summaryStart+2+counts.length;wsBruto.getCell(totalRow,colStart).value='Total avaliado';wsBruto.getCell(totalRow,colStart).border=borderThin;wsBruto.getCell(totalRow,colStart+2).value=total;wsBruto.getCell(totalRow,colStart+2).alignment={horizontal:'center'};wsBruto.getCell(totalRow,colStart+2).border=borderThin;
+          }
+        });
+        const lastCol=firstCol+rawBlocks.length*(blockWidth+blockGap)-blockGap-1;
+        for(let col=1;col<=lastCol;col++) wsBruto.getColumn(col).width=13;
+        wsBruto.getColumn(1).width=3;
+        for(let blockIndex=0;blockIndex<rawBlocks.length;blockIndex++){const col=firstCol+blockIndex*(blockWidth+blockGap);for(let row=1;row<=wsBruto.rowCount;row++)wsBruto.getCell(row,col).alignment={...wsBruto.getCell(row,col).alignment,vertical:'middle'};}
+        wsBruto.views=[{state:'frozen',xSplit:firstCol,ySplit:2}];
+        wsBruto.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
         const buffer = await workbook.xlsx.writeBuffer();
         saveAs(new Blob([buffer]), `${state.metadata.name}.xlsx`);
     }
