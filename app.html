@@ -523,15 +523,20 @@
         const firstCol = 2; // margem vazia na coluna A, como no modelo
         const blockWidth = state.selectedSecoes.length + 1;
         const blockGap = 1;
-        const dataStart = 3;
+        const lastCol = firstCol + rawBlocks.length * (blockWidth + blockGap) - blockGap - 1;
+        const marker = wsBruto.getCell(1, firstCol); marker.value = 'RETIGRAFICO_RAW_V1 | COLETA BRUTA'; marker.font={bold:true,size:14};
+        wsBruto.mergeCells(1, firstCol, 1, lastCol);
+        const metaFields = [[2,'RODOVIA / UF',state.rodoviaUF],[4,'KM INICIAL',state.kmStart],[6,'KM FINAL',state.kmEnd]];
+        metaFields.forEach(([col,label,value])=>{const l=wsBruto.getCell(2,col);l.value=label;l.font={bold:true};l.alignment={horizontal:'left'};const v=wsBruto.getCell(2,col+1);v.value=col===2?value:(value===''?'':Number(value));v.alignment={horizontal:'center'};});
+        const dataStart = 6;
         rawBlocks.forEach((disc, blockIndex) => {
           const colStart = firstCol + blockIndex * (blockWidth + blockGap);
           const colEnd = colStart + blockWidth - 1;
-          wsBruto.mergeCells(1, colStart, 1, colEnd);
-          const title = wsBruto.getCell(1, colStart); title.value = disc.label.toUpperCase(); title.font={bold:true,size:14}; title.alignment={horizontal:'center',vertical:'middle'};
-          const header = wsBruto.getRow(2);
-          const firstHeader = wsBruto.getCell(2,colStart); firstHeader.value='SEÇÃO \\ KM'; firstHeader.font={bold:true,color:{argb:'FFFFFFFF'}}; firstHeader.fill=fillSolid('FF334155'); firstHeader.alignment={horizontal:'center',vertical:'middle'}; firstHeader.border=borderThin;
-          state.selectedSecoes.forEach((sec,idx)=>{const cell=wsBruto.getCell(2,colStart+idx+1);cell.value=sec;cell.font={bold:true};cell.alignment={horizontal:'center',vertical:'middle'};cell.border=borderThin;});
+          wsBruto.mergeCells(4, colStart, 4, colEnd);
+          const title = wsBruto.getCell(4, colStart); title.value = disc.label.toUpperCase(); title.font={bold:true,size:14}; title.alignment={horizontal:'center',vertical:'middle'};
+          const header = wsBruto.getRow(5);
+          const firstHeader = wsBruto.getCell(5,colStart); firstHeader.value='SEÇÃO \\ KM'; firstHeader.font={bold:true,color:{argb:'FFFFFFFF'}}; firstHeader.fill=fillSolid('FF334155'); firstHeader.alignment={horizontal:'center',vertical:'middle'}; firstHeader.border=borderThin;
+          state.selectedSecoes.forEach((sec,idx)=>{const cell=wsBruto.getCell(5,colStart+idx+1);cell.value=sec;cell.font={bold:true};cell.alignment={horizontal:'center',vertical:'middle'};cell.border=borderThin;});
           kms.forEach((km,kmIndex)=>{
             const rowIndex=dataStart+kmIndex;
             const kmCell=wsBruto.getCell(rowIndex,colStart);kmCell.value=km;kmCell.font={bold:true,color:{argb:'FFFFFFFF'}};kmCell.fill=fillSolid('FF334155');kmCell.alignment={horizontal:'center',vertical:'middle'};kmCell.border=borderThin;
@@ -556,11 +561,10 @@
             const totalRow=summaryStart+2+counts.length;wsBruto.getCell(totalRow,colStart).value='Total avaliado';wsBruto.getCell(totalRow,colStart).border=borderThin;wsBruto.getCell(totalRow,colStart+2).value=total;wsBruto.getCell(totalRow,colStart+2).alignment={horizontal:'center'};wsBruto.getCell(totalRow,colStart+2).border=borderThin;
           }
         });
-        const lastCol=firstCol+rawBlocks.length*(blockWidth+blockGap)-blockGap-1;
         for(let col=1;col<=lastCol;col++) wsBruto.getColumn(col).width=13;
         wsBruto.getColumn(1).width=3;
         for(let blockIndex=0;blockIndex<rawBlocks.length;blockIndex++){const col=firstCol+blockIndex*(blockWidth+blockGap);for(let row=1;row<=wsBruto.rowCount;row++)wsBruto.getCell(row,col).alignment={...wsBruto.getCell(row,col).alignment,vertical:'middle'};}
-        wsBruto.views=[{state:'frozen',xSplit:firstCol,ySplit:2}];
+        wsBruto.views=[{state:'frozen',xSplit:firstCol,ySplit:5}];
         wsBruto.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
         const buffer = await workbook.xlsx.writeBuffer();
         saveAs(new Blob([buffer]), `${state.metadata.name}.xlsx`);
