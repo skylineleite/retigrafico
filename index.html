@@ -87,6 +87,7 @@
       return String(value == null ? "" : value).trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     }
     function importService(value) { return IMPORT_SERVICES[importNorm(value)] || null; }
+    function readImportKm(value) { if(value==null || (typeof value==="string" && value.trim()==="")) return null; const km=Number(value); return Number.isFinite(km)?km:null; }
     function importValue(id, value) {
       if (value == null || value === "") return "";
       if (id === "rocada" || id === "metragem") {
@@ -132,9 +133,9 @@
             if (id) headers.push({col,id});
           }
           for (let row=2; row<=sheet.rowCount; row++) {
-            const km = Number(sheet.getCell(row,1).value);
+            const km = readImportKm(sheet.getCell(row,1).value);
             const section = String(sheet.getCell(row,2).value || "").trim();
-            if (!Number.isFinite(km) || !section) continue;
+            if (km === null || !section) continue;
             sections.add(section); minKm=Math.min(minKm,km); maxKm=Math.max(maxKm,km);
             headers.forEach(header => {
               if (header.id === "obs") put(km,section,"obs",sheet.getCell(row,header.col).value);
@@ -162,8 +163,8 @@
               tracks.push({name:label,col:trackCol}); sections.add(label);
             }
             for (let row=3; row<=sheet.rowCount; row++) {
-              const km=Number(sheet.getCell(row,col).value);
-              if (!Number.isFinite(km)) continue;
+              const km=readImportKm(sheet.getCell(row,col).value);
+              if (km === null) continue;
               minKm=Math.min(minKm,km); maxKm=Math.max(maxKm,km);
               tracks.forEach(track=>put(km,track.name,id,sheet.getCell(row,track.col).value));
             }
@@ -180,8 +181,8 @@
               else if (id!=="obs") state.config[id]=true;
               const kms=[];
               for (let col=2; col<=sheet.columnCount; col++) {
-                const km=Number(sheet.getCell(row,col).value);
-                if(Number.isFinite(km)){kms.push({km,col});minKm=Math.min(minKm,km);maxKm=Math.max(maxKm,km);}
+                const km=readImportKm(sheet.getCell(row,col).value);
+                if(km !== null){kms.push({km,col});minKm=Math.min(minKm,km);maxKm=Math.max(maxKm,km);}
               }
               for(let dataRow=row+1;dataRow<=sheet.rowCount;dataRow++){
                 const section=String(sheet.getCell(dataRow,1).value||"").trim();
