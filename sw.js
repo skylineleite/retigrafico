@@ -1,5 +1,5 @@
 // ATUALIZANDO VERSÃO PARA V13 (Versão Zero Perdas)
-const CACHE_NAME = 'retigrafico-final-v15';
+const CACHE_NAME = 'retigrafico-final-v16';
 
 const ASSETS_TO_CACHE = [
   './',
