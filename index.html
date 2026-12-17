@@ -208,7 +208,7 @@
         list.unshift({id,name,date:new Date().toISOString(),rodovia:"",kmStart:state.kmStart,kmEnd:state.kmEnd});
         localStorage.setItem(INDEX_KEY,JSON.stringify(list));
         renderList();
-        alert("Retigráfico importado para o histórico. Abra-o pela lista.");
+        alert("Importado da aba \"" + sheet.name + "\". Intervalo de KM encontrado: " + minKm + " a " + maxKm + ".");
       } catch(error) {
         alert("Falha na importação: " + (error && error.message ? error.message : error));
       }
