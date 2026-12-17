@@ -115,11 +115,16 @@
         await workbook.xlsx.load(await file.arrayBuffer());
         const sheet = workbook.getWorksheet("Coleta Bruta") || workbook.worksheets[0];
         if (!sheet) throw new Error("O arquivo não contém planilhas.");
+        const rawMarker=importNorm(sheet.getCell(1,2).value);
+        const hasRawMetadata=rawMarker.startsWith("retigrafico_raw_v1");
+        const metadataKmStart=hasRawMetadata?readImportKm(sheet.getCell(2,5).value):null;
+        const metadataKmEnd=hasRawMetadata?readImportKm(sheet.getCell(2,7).value):null;
         const state = {
           kmStart:"", kmEnd:"", rodoviaUF:"", data:{}, metadata:{}, selectedSecoes:[],
           config:{rocada:"none",drenagem:false,capina:false,cata:false,poda:false,entulho:false,defensa:false,dispositivo:false,metragem:false}
         };
         const sections = new Set();
+        if(hasRawMetadata) state.rodoviaUF=String(sheet.getCell(2,3).value||"");
         let minKm = Infinity, maxKm = -Infinity, records = 0;
         const put = (km, section, id, value) => {
           if (value == null || value === "") return;
@@ -148,21 +153,22 @@
         } else {
           let found = false;
           // Layout atual: um bloco por serviço, KM nas linhas, pistas nas colunas.
+          const markerRow=hasRawMetadata?5:2, titleRow=markerRow-1, firstDataRow=markerRow+1;
           for (let col=1; col<=sheet.columnCount; col++) {
-            const marker = importNorm(sheet.getCell(2,col).value).replace(/\s/g,"");
+            const marker = importNorm(sheet.getCell(markerRow,col).value).replace(/\s/g,"");
             if (marker !== "secao\\km") continue;
-            const id = importService(sheet.getCell(1,col).value);
+            const id = importService(sheet.getCell(titleRow,col).value);
             if (!id) continue;
             found = true;
             if (id === "rocada") state.config.rocada="1-3";
             else if (id !== "obs") state.config[id]=true;
             const tracks=[];
             for (let trackCol=col+1; trackCol<=sheet.columnCount; trackCol++) {
-              const label=String(sheet.getCell(2,trackCol).value || "").trim();
+              const label=String(sheet.getCell(markerRow,trackCol).value || "").trim();
               if (!label) break;
               tracks.push({name:label,col:trackCol}); sections.add(label);
             }
-            for (let row=3; row<=sheet.rowCount; row++) {
+            for (let row=firstDataRow; row<=sheet.rowCount; row++) {
               const km=readImportKm(sheet.getCell(row,col).value);
               if (km === null) continue;
               minKm=Math.min(minKm,km); maxKm=Math.max(maxKm,km);
@@ -194,8 +200,8 @@
           }
           if (!found) throw new Error("Layout da aba Coleta Bruta não reconhecido.");
         }
-        if (!Number.isFinite(minKm)) throw new Error("Não encontrei avaliações com KM e pista.");
-        state.kmStart=String(minKm); state.kmEnd=String(maxKm); state.selectedSecoes=Array.from(sections);
+        if (!Number.isFinite(minKm) && metadataKmStart===null) throw new Error("Não encontrei avaliações com KM e pista.");
+        state.kmStart=String(metadataKmStart!==null?metadataKmStart:minKm); state.kmEnd=String(metadataKmEnd!==null?metadataKmEnd:maxKm); state.selectedSecoes=Array.from(sections);
         if(state.config.rocada!=="none"){
           let highest=0;
           Object.keys(state.data).forEach(key=>{if(key.endsWith("_rocada"))highest=Math.max(highest,Number(state.data[key])||0);});
@@ -205,7 +211,7 @@
         state.metadata.name=name;
         localStorage.setItem(id,JSON.stringify(state));
         const list=getFiles();
-        list.unshift({id,name,date:new Date().toISOString(),rodovia:"",kmStart:state.kmStart,kmEnd:state.kmEnd});
+        list.unshift({id,name,date:new Date().toISOString(),rodovia:state.rodoviaUF,kmStart:state.kmStart,kmEnd:state.kmEnd});
         localStorage.setItem(INDEX_KEY,JSON.stringify(list));
         renderList();
         alert("Importado da aba \"" + sheet.name + "\". Intervalo de KM encontrado: " + minKm + " a " + maxKm + ".");
