@@ -6,6 +6,7 @@
   <title>Retigráfico - Meus Arquivos</title>
   <link rel="manifest" href="manifest.webmanifest?v=2">
   <meta name="theme-color" content="#00693e">
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
     :root{--brand:#0ea5e9;--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--radius:16px;}
     body{font-family:system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;min-height:100vh;padding:20px;}
@@ -14,6 +15,7 @@
     .header-home img{width:50px;height:50px;border-radius:12px;}
     .header-home h1{font-size:20px;margin:0;}
     .header-home p{margin:0;font-size:13px;color:var(--muted);}
+    .btn-import{width:100%;background:#fff;color:var(--brand);padding:14px;border-radius:var(--radius);border:1px solid var(--brand);font-size:16px;font-weight:700;cursor:pointer;margin-top:-18px;margin-bottom:26px;}
     .btn-new{width:100%;background:var(--brand);color:#fff;padding:18px;border-radius:var(--radius);border:none;font-size:18px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:30px;}
     .section-title{font-size:14px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:12px;}
     .file-list{display:flex;flex-direction:column;gap:12px;}
@@ -36,6 +38,8 @@
       <div><h1>Retigráfico</h1><p>Gerenciador de Coletas</p></div>
     </div>
     <button class="btn-new" onclick="createNew()">+ Novo Retigráfico</button>
+    <button class="btn-import" id="btnImport">Importar arquivo XLSX</button>
+    <input id="importFile" type="file" accept=".xlsx" hidden>
     
     <div class="section-title">Histórico de Arquivos</div>
     <div id="fileList" class="file-list"></div>
@@ -71,6 +75,144 @@
 
     function createNew(){ window.location.href='app.html?new=true'; }
     
+
+    const IMPORT_SERVICES = {
+      vegetacao: "rocada", rocada: "rocada", drenagem: "drenagem", drenagens: "drenagem",
+      capina: "capina", "cata-cata": "cata", "cata cata": "cata", poda: "poda",
+      entulho: "entulho", defensa: "defensa", defensas: "defensa",
+      dispositivo: "dispositivo", dispositivos: "dispositivo", metragem: "metragem",
+      observacoes: "obs", observacao: "obs"
+    };
+    function importNorm(value) {
+      return String(value == null ? "" : value).trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    }
+    function importService(value) { return IMPORT_SERVICES[importNorm(value)] || null; }
+    function importValue(id, value) {
+      if (value == null || value === "") return "";
+      if (id === "rocada" || id === "metragem") {
+        const number = Number(value);
+        return Number.isFinite(number) ? number : String(value);
+      }
+      const normalized = importNorm(value);
+      if (["cata","poda","entulho","defensa","dispositivo"].includes(id)) {
+        if (["sim","s","yes"].includes(normalized)) return "S";
+        if (["nao","n","no"].includes(normalized)) return "N";
+      }
+      if (id === "drenagem" || id === "capina") {
+        const values = {bom:1,reg:2,regular:2,rui:3,ruim:3,cri:4,critico:4};
+        if (values[normalized]) return values[normalized];
+        const number = Number(value);
+        if (number >= 1 && number <= 4) return number;
+      }
+      return String(value);
+    }
+    async function importRetigrafico(file) {
+      if (!file) return;
+      try {
+        if (typeof ExcelJS === "undefined") throw new Error("Biblioteca XLSX indisponível. Verifique a conexão.");
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(await file.arrayBuffer());
+        const sheet = workbook.getWorksheet("Coleta Bruta") || workbook.worksheets[0];
+        if (!sheet) throw new Error("O arquivo não contém planilhas.");
+        const state = {
+          kmStart:"", kmEnd:"", rodoviaUF:"", data:{}, metadata:{}, selectedSecoes:[],
+          config:{rocada:"none",drenagem:false,capina:false,cata:false,poda:false,entulho:false,defensa:false,dispositivo:false,metragem:false}
+        };
+        const sections = new Set();
+        let minKm = Infinity, maxKm = -Infinity, records = 0;
+        const put = (km, section, id, value) => {
+          if (value == null || value === "") return;
+          state.data[km + "_" + section + "_" + id] = importValue(id, value);
+          records++;
+        };
+        if (importNorm(sheet.getCell(1,1).value) === "km") {
+          const headers = [];
+          for (let col=3; col<=sheet.columnCount; col++) {
+            const id = importService(sheet.getCell(1,col).value);
+            if (id) headers.push({col,id});
+          }
+          for (let row=2; row<=sheet.rowCount; row++) {
+            const km = Number(sheet.getCell(row,1).value);
+            const section = String(sheet.getCell(row,2).value || "").trim();
+            if (!Number.isFinite(km) || !section) continue;
+            sections.add(section); minKm=Math.min(minKm,km); maxKm=Math.max(maxKm,km);
+            headers.forEach(header => {
+              if (header.id === "obs") put(km,section,"obs",sheet.getCell(row,header.col).value);
+              else {
+                state.config[header.id] = header.id === "rocada" ? "1-3" : true;
+                put(km,section,header.id,sheet.getCell(row,header.col).value);
+              }
+            });
+          }
+        } else {
+          let found = false;
+          // Layout atual: um bloco por serviço, KM nas linhas, pistas nas colunas.
+          for (let col=1; col<=sheet.columnCount; col++) {
+            const marker = importNorm(sheet.getCell(2,col).value).replace(/\s/g,"");
+            if (marker !== "secao\\km") continue;
+            const id = importService(sheet.getCell(1,col).value);
+            if (!id) continue;
+            found = true;
+            if (id === "rocada") state.config.rocada="1-3";
+            else if (id !== "obs") state.config[id]=true;
+            const tracks=[];
+            for (let trackCol=col+1; trackCol<=sheet.columnCount; trackCol++) {
+              const label=String(sheet.getCell(2,trackCol).value || "").trim();
+              if (!label) break;
+              tracks.push({name:label,col:trackCol}); sections.add(label);
+            }
+            for (let row=3; row<=sheet.rowCount; row++) {
+              const km=Number(sheet.getCell(row,col).value);
+              if (!Number.isFinite(km)) continue;
+              minKm=Math.min(minKm,km); maxKm=Math.max(maxKm,km);
+              tracks.forEach(track=>put(km,track.name,id,sheet.getCell(row,track.col).value));
+            }
+          }
+          // Layout legado: serviços em blocos verticais, KMs em colunas.
+          if (!found) {
+            for (let row=2; row<=sheet.rowCount; row++) {
+              const marker=importNorm(sheet.getCell(row,1).value).replace(/\s/g,"");
+              if (marker !== "secao\\km") continue;
+              const id=importService(sheet.getCell(row-1,1).value);
+              if (!id) continue;
+              found=true;
+              if (id==="rocada") state.config.rocada="1-3";
+              else if (id!=="obs") state.config[id]=true;
+              const kms=[];
+              for (let col=2; col<=sheet.columnCount; col++) {
+                const km=Number(sheet.getCell(row,col).value);
+                if(Number.isFinite(km)){kms.push({km,col});minKm=Math.min(minKm,km);maxKm=Math.max(maxKm,km);}
+              }
+              for(let dataRow=row+1;dataRow<=sheet.rowCount;dataRow++){
+                const section=String(sheet.getCell(dataRow,1).value||"").trim();
+                if(!section || importNorm(section)==="resumo estatistico" || importService(section)) break;
+                sections.add(section);
+                kms.forEach(item=>put(item.km,section,id,sheet.getCell(dataRow,item.col).value));
+              }
+            }
+          }
+          if (!found) throw new Error("Layout da aba Coleta Bruta não reconhecido.");
+        }
+        if (!Number.isFinite(minKm)) throw new Error("Não encontrei avaliações com KM e pista.");
+        state.kmStart=String(minKm); state.kmEnd=String(maxKm); state.selectedSecoes=Array.from(sections);
+        if(state.config.rocada!=="none"){
+          let highest=0;
+          Object.keys(state.data).forEach(key=>{if(key.endsWith("_rocada"))highest=Math.max(highest,Number(state.data[key])||0);});
+          if(highest>3)state.config.rocada="1-5";
+        }
+        const id="ret_"+Date.now(), name=file.name.replace(/\.xlsx$/i,"");
+        state.metadata.name=name;
+        localStorage.setItem(id,JSON.stringify(state));
+        const list=getFiles();
+        list.unshift({id,name,date:new Date().toISOString(),rodovia:"",kmStart:state.kmStart,kmEnd:state.kmEnd});
+        localStorage.setItem(INDEX_KEY,JSON.stringify(list));
+        renderList();
+        alert("Retigráfico importado para o histórico. Abra-o pela lista.");
+      } catch(error) {
+        alert("Falha na importação: " + (error && error.message ? error.message : error));
+      }
+    }
+
     function deleteFile(id){
       if(!confirm('Apagar permanentemente este retigráfico?')) return;
       localStorage.setItem(INDEX_KEY, JSON.stringify(getFiles().filter(f => f.id !== id)));
@@ -78,7 +220,7 @@
       renderList();
     }
 
-    window.addEventListener('load', renderList);
+    window.addEventListener('load', () => { renderList(); document.getElementById("btnImport").onclick=()=>document.getElementById("importFile").click(); document.getElementById("importFile").onchange=e=>importRetigrafico(e.target.files[0]); });
   </script>
 </body>
 </html>
