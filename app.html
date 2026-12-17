@@ -472,10 +472,10 @@
                         cell.border = { top: {style:'thin'}, left: {style:'thin'}, bottom: {style:'thin'}, right: {style:'thin'} };
 
                         if (disc.id === 'obs' || disc.isInput) {
-                            cell.value = val;
+                            cell.value = disc.id === 'obs' ? val : (val === '' ? '' : Number(val));
                         } else {
                             let opt = val ? disc.opts(state).find(o => o.v == val) : null;
-                            let displayVal = opt ? opt.l : val;
+                            let displayVal = opt ? (disc.id === 'rocada' ? Number(opt.v) : opt.l) : val;
                             cell.value = displayVal;
 
                             if (isVisual && opt && colorMap[opt.c]) {
@@ -539,7 +539,8 @@
               const cell=wsBruto.getCell(rowIndex,colStart+secIndex+1);
               const value=state.data[`${km}_${sec}_${disc.id}`] || '';
               let option=null, shown=value;
-              if(disc.id!=='obs' && !disc.isInput){option=disc.opts(state).find(o=>String(o.v)===String(value));shown=option?option.l:value;}
+              if(disc.id!=='obs' && !disc.isInput){option=disc.opts(state).find(o=>String(o.v)===String(value));shown=option?(disc.id==='rocada'?Number(option.v):option.l):value;}
+              else if(disc.id==='metragem' && value!=='') shown=Number(value);
               cell.value=shown;cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};cell.border=borderThin;
               if(option && colorMap[option.c]){const color=colorMap[option.c];cell.fill=fillSolid(color);cell.font={bold:true,color:{argb:color==='FFFFEB3B'?'FF000000':'FFFFFFFF'}};}
             });
